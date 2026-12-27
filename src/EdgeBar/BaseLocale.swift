@@ -68,7 +68,7 @@ struct BaseLocale {
     // MARK: Local storage (~/Library/Application Support/EdgeBar)
 
     private struct Meta: Codable { let version: String; let profil: BootLogo.Profil; let corsair: Bool; let sha: String }
-    private static var dossier: URL {
+    static var dossier: URL {
         let d = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/EdgeBar")
         try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
         return d

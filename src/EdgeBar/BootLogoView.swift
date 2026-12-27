@@ -217,6 +217,8 @@ final class BootLogoModel: ObservableObject {
     /// Base image read in progress (0…1), and its error, if any.
     @Published private(set) var progressionBase: Double?
     @Published private(set) var erreurBase: String?
+    /// Folder with the refused image and its report, when the last base read was refused (DiagnosticLogo).
+    @Published private(set) var diagnostic: URL?
     private var generation = 0
     private let file = DispatchQueue(label: "bootlogo", qos: .userInitiated)
 
@@ -251,24 +253,36 @@ final class BootLogoModel: ObservableObject {
         guard progressionBase == nil, !ecritureActive, lecture != .enCours, !EdgeFlasher.ecritureEnCours,
               !CorrectifFlouModel.shared.occupe else { return }
         let debut = Date(), journal = Self.journal(), existante = baseLocale
-        progressionBase = 0; erreurBase = nil
+        progressionBase = 0; erreurBase = nil; diagnostic = nil
         lecture = .enCours
         debutRedemarrage(duree: 300)
         branchement?.ignorerJusqua = Date().addingTimeInterval(400)
         Thread {
             var resultat: Result<BaseLocale, Error>
+            var diag: URL?
             do {
                 // display chip version, over the Corsair channel
                 let f = EdgeFlasher()
                 let fin = Date().addingTimeInterval(3)
                 while !f.present && Date() < fin { RunLoop.current.run(until: Date().addingTimeInterval(0.1)) }
-                guard let version = f.lireVersions().affichage else { throw BaseLocale.Erreur("display chip version unreadable (is the Edge plugged in over USB?)") }
+                let versions = f.lireVersions()
+                guard let version = versions.affichage else { throw BaseLocale.Erreur("display chip version unreadable (is the Edge plugged in over USB?)") }
                 EdgeLogoReader.lectureEnCours = true
                 defer { EdgeLogoReader.lectureEnCours = false }
                 let img = try EdgeLogoReader.lireImage(taille: BaseLocale.taille) { p in
                     DispatchQueue.main.async { if self.progressionBase != nil { self.progressionBase = p } }
                 }
-                let b = try BaseLocale.valider(img, version: version)
+                let b: BaseLocale
+                do { b = try BaseLocale.valider(img, version: version) } catch {
+                    // refused: the image and what the detector saw in it are kept, or nobody could tell why
+                    do {
+                        let d = try DiagnosticLogo.enregistrer(img, affichage: version, mcu: versions.mcu, erreur: "\(error)",
+                                                               sha: BaseLocale.sha(img), parent: BaseLocale.dossier)
+                        diag = d
+                        journal("base refused (display chip \(version), microcontroller \(versions.mcu ?? "unknown")): diagnostic in \(d.path)")
+                    } catch { journal("diagnostic not saved: \(error)") }
+                    throw error
+                }
                 journal(String(format: "base read: %d bytes in %.1f s, %d slice re-read(s), version %@, Corsair logo %@",
                                img.count, Date().timeIntervalSince(debut), EdgeLogoReader.relectures, version, b.corsair ? "present" : "absent"))
                 if essai, let e = existante {
@@ -292,6 +306,7 @@ final class BootLogoModel: ObservableObject {
                 case .failure(let e):
                     journal("base read: FAILED after \(Int(Date().timeIntervalSince(debut))) s: \(e)")
                     self.erreurBase = "\(e)"
+                    self.diagnostic = diag
                     self.lecture = .inconnue
                 }
                 self.finRedemarragePossible()
@@ -788,6 +803,10 @@ struct LogoPage: View {
             Text("First use: the app reads the screen's full image once (≈ 45 s, the Edge's picture goes dark). It uses it as the base image for logos: the app contains no Corsair file.")
                 .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if let e = m.erreurBase { etat("exclamationmark.triangle.fill", .orange, e) }
+            if let d = m.diagnostic {
+                etat("info.circle", .secondary, "Nothing was written to the Edge: its logo is unchanged. This does not mean the logo is missing: the app may not know this firmware's layout. The image read and a report were saved on this Mac.")
+                Button("Show the diagnostic report") { NSWorkspace.shared.activateFileViewerSelecting([d.appendingPathComponent("report.txt")]) }.controlSize(.small)
+            }
             Button { m.lireBase() } label: { Label("Read the screen image", systemImage: "square.and.arrow.down").frame(maxWidth: .infinity) }
         }
     }

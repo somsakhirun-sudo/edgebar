@@ -21,6 +21,12 @@ final class ReinitModel: ObservableObject {
     let edge: Model
     let logoModel = BootLogoModel.shared
     var logoDisponible: Bool { logoModel.baseLocale?.imageCorsair != nil }
+    /// Why the Corsair logo cannot be put back.
+    var logoIndisponible: String {
+        logoModel.baseLocale == nil
+            ? "Unavailable: no image of this screen has been accepted yet (Display chip › Boot logo). This does not mean its logo was changed."
+            : "Unavailable: the app's base does not contain the original logo."
+    }
     var fermer: () -> Void = {}
     private var abonnement: AnyCancellable?
     private var suiviEtat: AnyCancellable?
@@ -124,7 +130,7 @@ struct ReinitView: View {
                     VStack(alignment: .leading, spacing: 1) {
                         Text("Corsair boot logo").font(.system(size: 12))
                         Text(r.logoDisponible ? "Reads the screen's image again, then rewrites it with the original logo (≈ 1 min 30; the Edge's picture goes off twice)."
-                                              : "Unavailable: the app's base does not contain the original logo.")
+                                              : r.logoIndisponible)
                             .font(.system(size: 10)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                 }.toggleStyle(.checkbox).disabled(!r.logoDisponible)
@@ -144,7 +150,7 @@ struct ReinitView: View {
                 Toggle(isOn: .constant(false)) {
                     VStack(alignment: .leading, spacing: 1) {
                         Text("Touch panel firmware" + (r.edge.versions?.dalle.map { " (now \($0))" } ?? "")).font(.system(size: 12))
-                        Text("Not restored automatically: the app contains no Corsair firmware. To put Corsair's firmware back, you need its file: Touch panel › Firmware › Install… › Another firmware file….")
+                        Text("Not restored automatically: the app contains no Corsair firmware. To put Corsair's firmware back, you need its file (.bin or .hex): Touch panel › Firmware › Install… › Another firmware file….")
                             .font(.system(size: 10)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                 }.toggleStyle(.checkbox).disabled(true)

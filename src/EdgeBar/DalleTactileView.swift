@@ -296,7 +296,7 @@ final class DalleWindow {
     /// suits the panel remains at the user's own risk, confirmed in the window. nil if cancelled or refused.
     static func choisirFichier() -> DalleModel.Source? {
         let p = NSOpenPanel()
-        p.message = "Touch panel firmware: .bin file starting at address 0x1000. At your own risk."
+        p.message = "Touch panel firmware: .bin or .hex file starting at address 0x1000. At your own risk."
         p.prompt = "Choose"
         p.allowsMultipleSelection = false
         p.canChooseDirectories = false
@@ -305,8 +305,13 @@ final class DalleWindow {
         guard let d = try? Data(contentsOf: u) else {
             let a = NSAlert(); a.messageText = "Cannot read this file."; a.runModal(); return nil
         }
-        let img = [UInt8](d)
-        if let erreur = TouchFlasher.formatAnormal(img) {
+        var img = [UInt8](d), erreurHex: String?
+        // Intel HEX: converted first, then checked like any raw image
+        if IntelHex.reconnu(img) {
+            do { img = try IntelHex.image(img, debut: Int(TouchFlasher.base), tailleMax: TouchFlasher.tailleMax) }
+            catch { erreurHex = "Intel HEX file refused: \(error)" }
+        }
+        if let erreur = erreurHex ?? TouchFlasher.formatAnormal(img) {
             let a = NSAlert(); a.alertStyle = .critical
             a.messageText = "This file is not a touch panel firmware."
             a.informativeText = erreur.prefix(1).uppercased() + erreur.dropFirst() + ".\n\nNothing was sent to the screen."
