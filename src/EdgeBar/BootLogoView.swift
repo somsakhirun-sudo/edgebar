@@ -573,8 +573,10 @@ final class BootLogoModel: ObservableObject {
                 + "• This rewrites the memory of the Edge's display chip. It is neither made nor supported by Corsair, "
                 + "and it voids the Corsair warranty of the screen.\n"
                 + "• If the write is interrupted (Edge unplugged, Mac asleep, power cut), the Edge may stop showing a picture.\n"
+                + (EdgeFlasher.cableSeul(prof.version)
+                    ? "• EXPERIMENTAL on this display chip version (\(prof.version)): never tried on a real screen when this was written. If the write fails, EdgeBar cannot repair the screen.\n" : "")
                 + (corsairConnu != nil
-                    ? "• You can put the original Corsair logo back from this panel later (a copy of it is kept in the chip).\n\n"
+                    ? "• You can put the original Corsair logo back from this panel later (a copy of it is kept \(EdgeFlasher.cableSeul(prof.version) ? "on this Mac" : "in the chip")).\n\n"
                     : "• The image read from this screen does not contain the original Corsair logo: the app cannot put it back.\n\n")
                 + pendant
         }
@@ -676,7 +678,7 @@ final class BootLogoModel: ObservableObject {
         guard v.affichage == prof.version else {
             throw EdgeFlasher.Erreur("the display chip must be on \(prof.version), like the base (read: \(v.affichage ?? "nothing")): read the base again")
         }
-        guard v.mcu?.contains(EdgeFlasher.versionMcu) ?? false else {
+        guard EdgeFlasher.mcuAccepte(v.mcu, version: prof.version) else {
             throw EdgeFlasher.Erreur("microcontroller \(v.mcu ?? "unknown"): the app only knows how to write through \(EdgeFlasher.versionMcu)")
         }
         let usbAvant = CorrectifFlouModel.idUSB()

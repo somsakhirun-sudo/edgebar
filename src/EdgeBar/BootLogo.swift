@@ -266,6 +266,7 @@ enum BootLogo {
 
     /// Chip-accurate rendering of one block of the image (tiles read at their fixed position).
     static func rendu(_ img: [UInt8], _ b: Bloc) throws -> (Pixels, Bloque, Logo) {
+        if b.gris { return try LogoGris.rendu(img, b) }
         let d = try decode(img, b.adr)
         let lg = try parse(d.nibbles, debutTuiles: b.debutTuiles)
         return (pixels(lg), d, lg)
@@ -274,6 +275,7 @@ enum BootLogo {
     /// New image: `base` (512 KB, 0501V_RC21) with the drawing `src` (672×342, 0/1) in all 4 orientations.
     /// Each block keeps its length and address; refused (throw) if the drawing does not fit.
     static func fabriquer(base: [UInt8], dessin src: Pixels, seulement: String? = nil, profil: Profil = profil0501) throws -> Resultat {
+        if profil.blocs.first?.gris == true { return try LogoGris.fabriquer(base: base, dessin: src, profil: profil) }
         guard src.count == hauteur, src[0].count == largeur else { throw Erreur("the drawing must be 672×342") }
         var img = base, zones: [Range<Int>] = [], rapports: [Rapport] = []
         for b in profil.blocs {
@@ -405,10 +407,12 @@ enum BootLogo {
     }
 
     /// 0/1 pixels → image (white on black) for display.
+    /// The smaller 16-color logo (LogoGris) is shown at its place in the same 672×342 frame.
     static func image(_ px: Pixels) -> CGImage? {
-        let h = px.count, w = px[0].count
+        let gris = px[0].count == LogoGris.largeur && px.count == LogoGris.hauteur
+        let h = px.count, w = gris ? largeur : px[0].count, x0 = gris ? (largeur - LogoGris.largeur) / 2 : 0
         var data = [UInt8](repeating: 0, count: w * h)
-        for y in 0..<h { for x in 0..<w where px[y][x] != 0 { data[y * w + x] = 255 } }
+        for y in 0..<h { for x in 0..<px[y].count where px[y][x] != 0 { data[y * w + x0 + x] = gris ? LogoGris.luminosite(px[y][x]) : 255 } }
         guard let prov = CGDataProvider(data: Data(data) as CFData) else { return nil }
         return CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: w, space: CGColorSpaceCreateDeviceGray(),
                        bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue), provider: prov, decode: nil,

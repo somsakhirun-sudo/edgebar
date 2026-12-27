@@ -234,7 +234,7 @@ final class SessionISP {
     static let etatsConnus: Set<UInt8> = [0xFC, 0x04]
     static let jedec: [UInt8] = [0x5E, 0x60, 0x14]
 
-    let liaison: LiaisonISP
+    private(set) var liaison: LiaisonISP
     var garde: GardeSecteurs
     var journal: (String) -> Void
     private(set) var sr1Origine: UInt8 = 0xFC
@@ -242,6 +242,8 @@ final class SessionISP {
     private var aRemettre: [(adr: UInt16, v: UInt8)] = []
     private var pageInitiale: UInt8?
     private var enRemise = false
+    /// The session is open and the protection lifted (false after an interruption, until `rouvrir`).
+    var pret = true
     /// A sector has been erased or programmed in this session.
     private(set) var ecritureCommencee = false
 
@@ -390,6 +392,27 @@ final class SessionISP {
         _ = garde.controle(0x6F, 0x80)
         guard attendre(0x6F, 0x80, actif: true, essais: 50) else { throw Arret(message: "ISP mode not confirmed", perte: false) }
     }
+    /// Takes an interrupted write up again, on a new link if there is one: back in ISP mode (or still in it), opcodes
+    /// checked again, protection lifted again if the chip restarted. Nothing is written to the flash here.
+    func rouvrir(_ nouvelle: LiaisonISP?) throws {
+        if let nouvelle { liaison = nouvelle }
+        garde.desarmer()
+        garde.opcodesVerifies = false
+        try entrer()
+        guard try attendreFinFlash(essais: 1000), let s1 = try lireSR(0x05) else { throw Arret(message: "the flash does not answer", perte: false) }
+        if s1 & 0x02 != 0 { _ = try commandeSimple(0x04) }        // write enable left by the interrupted command
+        if wpLevee && s1 & 0xFC == 0 {
+            let attendus: [(UInt8, UInt8)] = [(0x62, 0x06), (0x63, 0x50), (0x6D, 0x02), (0x6E, 0x05)]
+            for (r, v) in attendus where liaison.lire(r) != v { try ecrire(r, v) }
+            guard attendus.allSatisfy({ liaison.lire($0.0) == $0.1 }) else { throw Arret(message: "chip opcodes not as expected", perte: false) }
+            garde.opcodesVerifies = true
+        } else {
+            wpLevee = false; aRemettre = []
+            try controles(ecriture: true)
+            try leverProtection()
+        }
+    }
+
     /// Last time a session left ISP mode, or found that the chip had left it by itself: the chip then restarts and the
     /// Edge's USB reconnects (the app waits before writing through the microcontroller).
     static var derniereSortie = Date.distantPast
@@ -648,7 +671,10 @@ enum RTDSecteurs {
     /// Only the sectors that differ are written, and they must all be in `autorises` (otherwise unavailable, nothing
     /// written). Order: the sectors most fully rewritten first (logo: 0x64000, 0x63000, 0x65000, then 0x62000 which holds
     /// 2.4 KB of the chip's tables). Before: the whole chip must match `connue`; after: `cible`.
+    /// `reprises`: how many times a write that was started and then interrupted (cable, chip restarted by itself) is taken
+    /// up again before giving up. For a screen that nothing else can repair; 0 when the microcontroller can.
     static func ecrire(cible: [UInt8], connue: [UInt8], autorises: Set<Int>, liaison: LiaisonISP,
+                       reprises: Int = 0, reconnecter: () -> LiaisonISP? = { nil },
                        journal: @escaping (String) -> Void, progression: (Double) -> Void = { _ in }) throws -> String {
         guard cible.count == taille, connue.count == taille else { throw ErreurSecteurs.indisponible("images of an unexpected size") }
         var changes: [Int: Int] = [:]
@@ -678,12 +704,25 @@ enum RTDSecteurs {
             progression(0.1)
             // 2. protection, then the sectors
             try s.leverProtection()
-            for (k, t) in ordre.enumerated() {
-                guard let essais = try s.reecrire(t, Array(cible[t..<t + 0x1000])) else {
-                    throw SessionISP.Arret(message: String(format: "sector 0x%05lX not written after 3 attempts", t), perte: false)
+            var faits = 0, reprise = 0
+            while faits < ordre.count {
+                let t = ordre[faits]
+                do {
+                    if reprise > 0, !s.pret { try s.rouvrir(reconnecter()) }
+                    s.pret = true
+                    guard let essais = try s.reecrire(t, Array(cible[t..<t + 0x1000])) else {
+                        throw SessionISP.Arret(message: String(format: "sector 0x%05lX not written after 3 attempts", t), perte: false)
+                    }
+                    journal(String(format: "sector 0x%05lX written and read back (%ld attempt(s))", t, essais))
+                    faits += 1
+                    progression(0.1 + 0.8 * Double(faits) / Double(ordre.count))
+                } catch let a as SessionISP.Arret {
+                    guard s.ecritureCommencee, reprise < reprises else { throw a }
+                    reprise += 1
+                    s.pret = false
+                    journal("write interrupted (\(a.message)): taken up again at this sector, \(reprise) of \(reprises)")
+                    s.liaison.pause(Double(min(reprise, 5)))
                 }
-                journal(String(format: "sector 0x%05lX written and read back (%ld attempt(s))", t, essais))
-                progression(0.1 + 0.8 * Double(k + 1) / Double(ordre.count))
             }
             s.remise()
             // 3. state put back, the whole chip = the image written, the second half unchanged

@@ -33,6 +33,10 @@ struct BaseLocale {
         "0501V_RC21": (BootLogo.profil0501,
                        "143ed0f940503a4432bf2eff843673d2bd3bbc736545c38610645ff0226765c6",
                        "111807de89d5f90340b67940654e8969325d6829792f1ff75df0fecd42a02e60"),
+        // from the image of one screen that had never been written to, not from an official file
+        "20250714V1": (LogoGris.profil,
+                       "0433139a5055d60b687418eaf1cdca1891c82d9599f74ae0e7b8bb413e96e998",
+                       "a83d265de772a69aefa04e3a1eea9b1255076dc8a99ce016103f12b8cbd7c8dd"),
     ]
 
     /// Hash of the DRAWING of the original Corsair logo (landscape block, decoded pixels): recognizes it in a chip
@@ -55,7 +59,7 @@ struct BaseLocale {
             for z in k.profil.zones { for i in z { m[i] = 0 } }
             guard sha(m) == k.shaMasque else { throw Erreur("the image read does not match the official \(version) version (read it again)") }
             return BaseLocale(image: img, profil: k.profil, corsair: sha(BootLogo.octetsZones(img, k.profil)) == k.shaCorsair,
-                              secours: secours)
+                              secours: secours ?? copieCorsair(version))
         }
         // unknown version: the logo blocks are located by their structure. That does not prove the logo is
         // Corsair's (the screen may already hold another logo): only its drawing says so.
@@ -76,7 +80,18 @@ struct BaseLocale {
     private static var fichierImage: URL { dossier.appendingPathComponent("base_puce_affichage.bin") }
     private static var fichierMeta: URL { dossier.appendingPathComponent("base_puce_affichage.json") }
 
+    /// Versions without room for a backup copy in the chip (SecoursLogo): the original Corsair logo areas are kept in a
+    /// file on this Mac, used only if their hash is right.
+    private static func fichierCorsair(_ version: String) -> URL { dossier.appendingPathComponent("corsair-logo_\(version).bin") }
+    private static func copieCorsair(_ version: String) -> [UInt8]? {
+        guard let k = connues[version], let d = try? Data(contentsOf: fichierCorsair(version)), sha([UInt8](d)) == k.shaCorsair else { return nil }
+        return [UInt8](d)
+    }
+
     func enregistrer() throws {
+        if corsair, Self.connues[profil.version] != nil, SecoursLogo.zone(profil) == nil {
+            try Data(BootLogo.octetsZones(image, profil)).write(to: Self.fichierCorsair(profil.version))
+        }
         try Data(image).write(to: Self.fichierImage)
         let m = Meta(version: profil.version, profil: profil, corsair: corsair, sha: Self.sha(image))
         try JSONEncoder().encode(m).write(to: Self.fichierMeta)

@@ -571,7 +571,7 @@ final class CorrectifFlouModel: ObservableObject {
             var bonnes = 0
             while f.present, idUSB() == dernier, bonnes < 3 {
                 let v = f.lireVersions()
-                guard v.affichage == version, v.mcu?.contains(EdgeFlasher.versionMcu) ?? false else { break }
+                guard v.affichage == version, EdgeFlasher.mcuAccepte(v.mcu, version: version) else { break }
                 bonnes += 1
                 if bonnes < 3 { Thread.sleep(forTimeInterval: 1) }
             }

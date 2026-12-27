@@ -6,5 +6,5 @@ ici="$(cd "$(dirname "$0")" && pwd)"
 src="$ici/../.."
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-swiftc -O "$src/IntelHex.swift" "$src/DiagnosticLogo.swift" "$src/BootLogo.swift" "$ici/main.swift" -o "$tmp/tests"
+swiftc -O "$src/IntelHex.swift" "$src/DiagnosticLogo.swift" "$src/BootLogo.swift" "$src/LogoGris.swift" "$ici/main.swift" -o "$tmp/tests"
 "$tmp/tests" "$@"

@@ -39,6 +39,7 @@ jobs:
               cat step.log
           }
           step src/EdgeBar/Tests/Diagnostic/run.sh
+          step src/EdgeBar/Tests/LogoGris/run.sh
           step src/EdgeBar/Tests/EcritureSecteurs/run.sh
           step src/EdgeBar/Tests/ZonesEdge/run.sh
           step .github/build.sh

@@ -26,6 +26,13 @@ final class EdgeFlasher {
     /// through the chip's hardware ISP without needing its firmware, must still be on versionMcu.
     var secours = false
     static let versionMcu = "V1.00.23_RC19"
+    /// Display chip versions written over the video cable ONLY: they come with an older microcontroller, whose way of
+    /// writing is unknown. Nothing can then repair the screen from the app after a failed write.
+    static func cableSeul(_ version: String) -> Bool { version == LogoGris.profil.version }
+    /// The microcontroller read is fit for a logo write on this display chip version.
+    static func mcuAccepte(_ mcu: String?, version: String) -> Bool { cableSeul(version) || (mcu?.contains(versionMcu) ?? false) }
+    /// Why the sector write was not used or failed.
+    private var refusSecteurs = "the sector write is turned off"
 
     enum Etat: Equatable { case attente, ecriture(Double), redemarrage, fini(String), echec(String) }
 
@@ -184,6 +191,11 @@ final class EdgeFlasher {
         // One write per full read: whatever happens, the next write reads the screen again in full.
         defer { if !simulation { EdgeLogoReader.derniereImage = nil } }
         if !simulation, let r = try ecrireParSecteurs(img) { return r }
+        if Self.cableSeul(versionAffichage) {
+            // never the microcontroller path: it erases the whole chip first
+            throw Erreur(secours ? "EdgeBar cannot repair this display chip version (\(versionAffichage))"
+                         : simulation ? "no simulation for this display chip version" : refusSecteurs)
+        }
         guard let d = premierAppareil() else { throw Erreur("XENEON EDGE not found (1B1C:1D0D)") }
         dev = d
         // Versions: read again (up to 5 times, 1 s apart) if an answer is missing or unexpected, e.g. a display chip
@@ -262,11 +274,13 @@ final class EdgeFlasher {
     /// path off or unavailable (nothing written), or failed (then the microcontroller writes the whole image, which
     /// also repairs a partly written sector).
     private func ecrireParSecteurs(_ img: [UInt8]) throws -> String? {
-        let prof = BootLogo.profil0501
+        guard let prof = BaseLocale.connues[versionAffichage]?.profil else { return nil }
+        let seul = Self.cableSeul(prof.version)
         // Repair mode (black screen after an interrupted write): the chip's content is unknown, the microcontroller writes.
         guard RTDSecteurs.actif, !secours, versionAffichage == prof.version else { return nil }
         guard let lue = EdgeLogoReader.derniereImage, Date().timeIntervalSince(lue.date) < 600 else {
-            journal("sector write: the screen was not read in full just before, writing through the microcontroller")
+            refusSecteurs = "the screen was not read in full just before (nothing written)"
+            journal("sector write: the screen was not read in full just before")
             return nil
         }
         let connue = lue.image
@@ -281,10 +295,15 @@ final class EdgeFlasher {
             guard let liaison = LiaisonAV() else { throw ErreurSecteurs.indisponible("the Edge is not connected as a display") }
             journal(">>> Write over the video cable, sector by sector. DO NOT UNPLUG ANYTHING.")
             let r = try RTDSecteurs.ecrire(cible: img, connue: connue, autorises: RTDSecteurs.secteurs(zones), liaison: liaison,
+                                           reprises: seul ? 20 : 0, reconnecter: { LiaisonAV() },
                                            journal: journal, progression: progression)
             EdgeLogoReader.dernierRedemarrage = Date()   // the chip restarted at the end of the session
             return r
         } catch let e as ErreurSecteurs {
+            refusSecteurs = e.ecritureCommencee
+                ? "\(e). The logo is only partly written. Do not unplug the Edge; keep the image saved before the write (Application Support/EdgeBar/sharp-picture)"
+                : "\(e) (nothing written)"
+            if seul { EdgeLogoReader.dernierRedemarrage = Date(); return nil }
             journal("\(e): writing the whole image through the microcontroller")
             // The chip restarted (end of the session, or by itself): wait for the Edge to settle before the microcontroller.
             if SessionISP.derniereSortie >= debut {
@@ -294,7 +313,8 @@ final class EdgeFlasher {
             }
             return nil
         } catch {
-            journal("sector write not used (\(error)): writing through the microcontroller")
+            refusSecteurs = "\(error) (nothing written)"
+            journal("sector write not used (\(error))")
             return nil
         }
     }

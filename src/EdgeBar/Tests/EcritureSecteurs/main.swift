@@ -24,6 +24,14 @@ final class PuceSimulee: LiaisonISP {
     /// The chip restarts at the N-th checksum or program.
     var redemarrageA: Int? = nil
     private var evenements = 0
+    /// I²C writes refused: `n` of them, from the `a`-th one after the first erase (cable cut during the write).
+    var coupureEcriture: (a: Int, n: Int)? = nil
+    private var ecrituresApresEffacement = 0
+    private func coupee() -> Bool {
+        guard effacements > 0, let c = coupureEcriture else { return false }
+        ecrituresApresEffacement += 1
+        return ecrituresApresEffacement >= c.a && ecrituresApresEffacement < c.a + c.n
+    }
     /// Full read: reads of more than `paquetMax` bytes refused (as macOS could), data wrong beyond `fenetreMax` bytes after
     /// a read command, `coupure`: from the a-th block read, n block reads refused (I²C channel cut for a while), chip
     /// leaving ISP mode by itself at the N-th block read.
@@ -70,6 +78,7 @@ final class PuceSimulee: LiaisonISP {
         return (0..<n).map { k in !isp || depuisCommande + k >= fenetreMax ?? .max ? 0xFF : flash[lecture + k] }
     }
     func ecrire(_ r: UInt8, _ v: UInt8) -> Bool {
+        if coupee() { return false }
         ecritures.insert([r, v])
         if !isp && !(r == 0x6F && v == 0x80) { ecrituresApresRedemarrage += 1; return true }
         switch r {
@@ -92,6 +101,7 @@ final class PuceSimulee: LiaisonISP {
         return true
     }
     func ecrireBloc(_ r: UInt8, _ d: [UInt8]) -> Bool {
+        if coupee() { return false }
         if !isp { ecrituresApresRedemarrage += 1; return true }
         if r == 0x70 { fifo += d }
         return true
@@ -166,9 +176,9 @@ func avecLogo(_ base: [UInt8], graine: UInt32) -> [UInt8] {
     return img
 }
 enum Issue: Equatable { case reussi, rien, indisponible, echec, perte(Bool) }
-func ecrire(_ p: PuceSimulee, cible: [UInt8], connue: [UInt8], autorises a: Set<Int> = autorises) -> (Issue, String) {
+func ecrire(_ p: PuceSimulee, cible: [UInt8], connue: [UInt8], autorises a: Set<Int> = autorises, reprises: Int = 0) -> (Issue, String) {
     do {
-        let r = try RTDSecteurs.ecrire(cible: cible, connue: connue, autorises: a, liaison: p, journal: silence)
+        let r = try RTDSecteurs.ecrire(cible: cible, connue: connue, autorises: a, liaison: p, reprises: reprises, journal: silence)
         return (r.hasPrefix("nothing") ? .rien : .reussi, r)
     } catch let e as ErreurSecteurs {
         switch e {
@@ -365,6 +375,30 @@ do {
     let p = PuceSimulee(image: i0); p.redemarrageA = 5
     let (issue, msg) = ecrire(p, cible: logo, connue: i0)
     verif("restart during the comparison: stop, no write started", issue == .perte(false) && p.effacements == 0, msg)
+}
+
+print("— interrupted writes taken up again (screens the microcontroller cannot repair)")
+do {
+    let i0 = imageSynthetique(21), logo = avecLogo(i0, graine: 5)
+    func etatRemis(_ p: PuceSimulee) -> Bool { p.etat1 == 0xFC && p.internes[0xFE02] == 0 && p.internes[0x1012] == 1 && !p.isp }
+    for a in [1, 2, 3, 7, 40, 333, 900, 2500, 3900] {
+        for n in [1, 4, 60] {
+            let p = PuceSimulee(image: i0); p.coupureEcriture = (a, n)
+            let (issue, msg) = ecrire(p, cible: logo, connue: i0, reprises: 20 + n)
+            verif("cable cut at write \(a) for \(n): completed, state put back", issue == .reussi && image(p) == logo && etatRemis(p), msg)
+        }
+    }
+    let sans = PuceSimulee(image: i0); sans.coupureEcriture = (333, 1)
+    verif("same cut without taking up again: failure, as before", ecrire(sans, cible: logo, connue: i0).0 == .echec)
+    for k in [140, 160, 300, 420] {
+        let p = PuceSimulee(image: i0); p.redemarrageA = k
+        let (issue, msg) = ecrire(p, cible: logo, connue: i0, reprises: 20)
+        verif("chip restarted by itself at \(k): completed, state put back", issue == .reussi && image(p) == logo && etatRemis(p), msg)
+    }
+    let p = PuceSimulee(image: i0); p.redemarrageA = 5
+    verif("restart before any erase: not taken up again, nothing written", ecrire(p, cible: logo, connue: i0, reprises: 20).0 == .perte(false) && p.effacements == 0)
+    let m = PuceSimulee(image: i0); m.erreurPersistante = 0x64000
+    verif("lasting error: gives up, other data untouched", ecrire(m, cible: logo, connue: i0, reprises: 3).0 == .echec && m.flash[0..<0x62000] == i0[0..<0x62000] && m.flash[0x66000..<0x80000] == i0[0x66000...])
 }
 
 print("— read-only check of the write path")
