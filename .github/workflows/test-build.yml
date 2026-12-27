@@ -1,0 +1,46 @@
+# Test build of a fix branch: tests, then the app built on a GitHub macOS runner (ad hoc signature, no update check),
+# published as a pre-release test-<run number>. Never the "latest" release, which the update feed reads.
+name: Test build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["fix/**"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+
+      # A failure is also written as an annotation, readable without opening the log.
+      - name: Tests and build
+        run: |
+          step() {
+              if ! "$@" >step.log 2>&1; then
+                  cat step.log
+                  echo "::error title=$1::$( (grep -E 'error:|FAILED|✗' step.log || tail -n 20 step.log) | head -n 20 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+                  exit 1
+              fi
+              cat step.log
+          }
+          step src/EdgeBar/Tests/Diagnostic/run.sh
+          step src/EdgeBar/Tests/EcritureSecteurs/run.sh
+          step src/EdgeBar/Tests/ZonesEdge/run.sh
+          step .github/build.sh
+          ditto -c -k --keepParent EdgeBar.app EdgeBar.zip
+          shasum -a 256 EdgeBar.zip
+
+      - name: Publish the pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "test-$GITHUB_RUN_NUMBER" EdgeBar.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --prerelease --latest=false --title "EdgeBar test build $GITHUB_RUN_NUMBER" \
+              --notes "Unofficial test build of $GITHUB_REF_NAME ($GITHUB_SHA), not made or supported by the EdgeBar author. Ad hoc signature: the first time, open it from System Settings → Privacy & Security → Open Anyway. At your own risk."
