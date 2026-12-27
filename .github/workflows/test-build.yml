@@ -1,5 +1,5 @@
 # Test build of a fix branch: tests, then the app built on a GitHub macOS runner (ad hoc signature, no update check),
-# published as a pre-release test-<run number>. Never the "latest" release, which the update feed reads.
+# published as a pre-release test-<run number>-<runner>. Never the "latest" release, which the update feed reads.
 name: Test build
 
 on:
@@ -12,7 +12,12 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-26
+    # Two kinds of runners: Apple silicon ones are sometimes all busy. The app is built for Apple silicon on both.
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
@@ -22,6 +27,9 @@ jobs:
       # A failure is also written as an annotation, readable without opening the log.
       - name: Tests and build
         run: |
+          XCODE=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | grep -vi beta | sort -V | tail -n 1 || true)
+          [ -z "$XCODE" ] || export DEVELOPER_DIR="$XCODE/Contents/Developer"
+          swiftc --version
           step() {
               if ! "$@" >step.log 2>&1; then
                   cat step.log
@@ -34,13 +42,15 @@ jobs:
           step src/EdgeBar/Tests/EcritureSecteurs/run.sh
           step src/EdgeBar/Tests/ZonesEdge/run.sh
           step .github/build.sh
+          lipo -archs EdgeBar.app/Contents/MacOS/EdgeBar | grep -qx arm64
           ditto -c -k --keepParent EdgeBar.app EdgeBar.zip
           shasum -a 256 EdgeBar.zip
 
       - name: Publish the pre-release
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: test-${{ github.run_number }}-${{ matrix.runner }}
         run: |
-          gh release create "test-$GITHUB_RUN_NUMBER" EdgeBar.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-              --prerelease --latest=false --title "EdgeBar test build $GITHUB_RUN_NUMBER" \
+          gh release create "$TAG" EdgeBar.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --prerelease --latest=false --title "EdgeBar $TAG" \
               --notes "Unofficial test build of $GITHUB_REF_NAME ($GITHUB_SHA), not made or supported by the EdgeBar author. Ad hoc signature: the first time, open it from System Settings → Privacy & Security → Open Anyway. At your own risk."
