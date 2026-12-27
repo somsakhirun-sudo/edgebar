@@ -107,13 +107,13 @@ enum BootLogo {
             for k in 0..<8 { b |= bits[i + k] << k }
             data.append(b)
         }
-        let head = (0..<8).map { table[2 * $0] << 4 | table[2 * $0 + 1] }
+        let head: [UInt8] = (0..<8).map { (i: Int) -> UInt8 in table[2 * i] << 4 | table[2 * i + 1] }
         return head + [UInt8(data.count >> 8), UInt8(data.count & 255)] + data
     }
 
     // MARK: Logo layer
     static func parse(_ nib: [UInt8], debutTuiles t0: Int) throws -> Logo {
-        let by = (0..<nib.count / 2).map { nib[2 * $0] << 4 | nib[2 * $0 + 1] }
+        let by: [UInt8] = (0..<nib.count / 2).map { (i: Int) -> UInt8 in nib[2 * i] << 4 | nib[2 * i + 1] }
         var rows: [Cell] = [], p = 0
         while p + 3 <= by.count && by[p] == 0x80 { rows.append(Array(by[p..<p + 3])); p += 3 }
         guard p + 3 <= by.count, by[p..<p + 3].allSatisfy({ $0 == 0 }) else { throw Erreur("unreadable map") }
@@ -122,7 +122,7 @@ enum BootLogo {
         for r in rows {
             let n = Int(r[2])
             guard p + 3 * n <= by.count else { throw Erreur("truncated map") }
-            cells.append((0..<n).map { Array(by[p + 3 * $0..<p + 3 * $0 + 3]) }); p += 3 * n
+            cells.append((0..<n).map { (i: Int) -> Cell in let q: Int = p + 3 * i; return Array(by[q..<q + 3]) }); p += 3 * n
         }
         guard t0 >= p, t0 <= by.count, by[p..<t0].allSatisfy({ $0 == 0 }) else { throw Erreur("map longer than the space before the tiles") }
         let rest = Array(nib[(2 * t0)...])
@@ -335,7 +335,7 @@ enum BootLogo {
             guard masque == 0xFFFF else { a += 1; continue }
             let L = Int(img[a + 8]) << 8 | Int(img[a + 9])
             guard L >= 200, L < 0x8000, a + 10 + L <= img.count, let d = try? decode(img, a) else { a += 1; continue }
-            let by = (0..<d.nibbles.count / 2).map { d.nibbles[2 * $0] << 4 | d.nibbles[2 * $0 + 1] }
+            let by: [UInt8] = (0..<d.nibbles.count / 2).map { (i: Int) -> UInt8 in d.nibbles[2 * i] << 4 | d.nibbles[2 * i + 1] }
             var p = 0, lignes: [Int] = []
             while p + 3 <= by.count, by[p] == 0x80, by[p + 1] == 0x11 { lignes.append(Int(by[p + 2])); p += 3 }
             guard lignes.count == 19 || lignes.count == 37, p + 3 <= by.count, by[p..<p + 3].allSatisfy({ $0 == 0 }) else { a += 1; continue }
