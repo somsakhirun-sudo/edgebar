@@ -280,7 +280,12 @@ final class BootLogoModel: ObservableObject {
                                                                sha: BaseLocale.sha(img), parent: BaseLocale.dossier)
                         diag = d
                         journal("base refused (display chip \(version), microcontroller \(versions.mcu ?? "unknown")): diagnostic in \(d.path)")
-                    } catch { journal("diagnostic not saved: \(error)") }
+                        // read-only: could the sectors be written over the video cable on this screen?
+                        try EdgeLogoReader.attendreEdgeStable(journal: journal)
+                        let sonde = LiaisonAV().map { SessionISP.sonder(liaison: $0) } ?? "the Edge is not connected as a display"
+                        EdgeLogoReader.dernierRedemarrage = Date()
+                        try DiagnosticLogo.completer(d, "video cable write path (read-only check)\n" + sonde)
+                    } catch { journal("diagnostic incomplete: \(error)") }
                     throw error
                 }
                 journal(String(format: "base read: %d bytes in %.1f s, %d slice re-read(s), version %@, Corsair logo %@",

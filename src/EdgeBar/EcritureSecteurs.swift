@@ -362,6 +362,27 @@ final class SessionISP {
         return UInt16(h) << 8 | UInt16(l)
     }
 
+    /// READ-ONLY check of what a sector write needs: Realtek chip ID, flash ID, status registers. One short ISP session
+    /// (picture off, the chip restarts); no sector is allowed, so the filter refuses any erase or program, and the flash
+    /// protection is not touched. Independent of the microcontroller. Does not prove that a write would work.
+    static func sonder(liaison: LiaisonISP) -> String {
+        var lignes: [String] = []
+        let s = SessionISP(liaison: liaison, autorises: [], journal: { lignes.append($0) })
+        do {
+            try s.entrer()
+            defer { s.sortir() }
+            let id = try s.lireIdPuce()
+            let puce = id.flatMap(PucesRealtek.puce)
+            lignes.append("display chip ID " + (id.map { String(format: "%04X", $0) } ?? "unreadable") + " (" + (puce?.nom ?? "unknown") + ")")
+            try s.controles(ecriture: false)
+            if let r = try s.lireSR(0x05), let r2 = try s.lireSR(0x35) {
+                let connu = etatsConnus.contains(r) && r2 & 0x41 == 0
+                lignes.append("status registers " + (connu ? "as" : "NOT as") + " expected for a sector write")
+            }
+        } catch { lignes.append("stopped: " + ((error as? Arret)?.message ?? "\(error)")) }
+        return lignes.joined(separator: "\n")
+    }
+
     // MARK: Steps
 
     func entrer() throws {

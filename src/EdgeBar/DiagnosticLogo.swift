@@ -64,6 +64,13 @@ enum DiagnosticLogo {
 
     private static func hex(_ d: [UInt8], _ entre: String) -> String { d.map { String(format: "%02x", $0) }.joined(separator: entre) }
 
+    /// Adds a section at the end of the report in `dossier`.
+    static func completer(_ dossier: URL, _ texte: String) throws {
+        let u = dossier.appendingPathComponent("report.txt")
+        let avant = try String(contentsOf: u, encoding: .utf8)
+        try (avant + "\n" + texte + "\n").write(to: u, atomically: true, encoding: .utf8)
+    }
+
     /// Writes the refused image and its report in a new folder of `parent`; returns the folder.
     static func enregistrer(_ img: [UInt8], affichage: String, mcu: String?, erreur: String, sha: String, parent: URL,
                             date: Date = Date()) throws -> URL {

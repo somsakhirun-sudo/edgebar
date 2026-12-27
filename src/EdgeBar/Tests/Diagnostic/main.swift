@@ -69,6 +69,9 @@ let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().u
 let d = try DiagnosticLogo.enregistrer(img, affichage: "20250714V1", mcu: "V1.00.20", erreur: "logo not found", sha: "abc", parent: tmp)
 test("image kept", (try? Data(contentsOf: d.appendingPathComponent("display-chip.bin"))) == Data(img))
 test("report kept", (try? String(contentsOf: d.appendingPathComponent("report.txt"), encoding: .utf8))?.contains("display chip: 20250714V1") == true)
+try DiagnosticLogo.completer(d, "added section")
+let complet = try String(contentsOf: d.appendingPathComponent("report.txt"), encoding: .utf8)
+test("section added", complet.contains("0x62973") && complet.hasSuffix("added section\n"))
 try? FileManager.default.removeItem(at: tmp)
 
 // Optional: a real touch firmware file, converted

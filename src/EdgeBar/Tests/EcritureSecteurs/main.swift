@@ -367,6 +367,16 @@ do {
     verif("restart during the comparison: stop, no write started", issue == .perte(false) && p.effacements == 0, msg)
 }
 
+print("— read-only check of the write path")
+for (etat, texte) in [(UInt8(0xFC), "registers as expected"), (0x04, "registers as expected"), (0x9C, "registers NOT as expected")] {
+    let p = PuceSimulee(image: imageSynthetique(12)); p.etat1 = etat
+    let avant = p.flash, internes = p.internes
+    let r = SessionISP.sonder(liaison: p)
+    verif(String(format: "state %02X reported", etat), r.contains("D004 (RTD2555)") && r.contains("5E 60 14") && r.contains(texte), r)
+    let interdits = p.ecritures.contains { $0 == [0x6F, 0xA0] || ($0[0] == 0x61 && ![0x9F, 0x05, 0x35].contains($0[1])) || ($0[0] == 0x60 && ![0x42, 0x43, 0x46, 0x47].contains($0[1])) }
+    verif("nothing changed, no write command, ISP mode left", p.flash == avant && p.internes == internes && p.etat1 == etat && p.ecrituresSR == 0 && !interdits && !p.isp)
+}
+
 // MARK: Real images (optional)
 
 if let i = CommandLine.arguments.firstIndex(of: "--images"), i + 1 < CommandLine.arguments.count {
